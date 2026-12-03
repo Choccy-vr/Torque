@@ -214,6 +214,43 @@ function ModuleRow({ id, module: m, onStatusReload }) {
                     </dl>
                 )}
 
+                {m.key === "airtable" && (
+                    <div className="flex flex-col items-start gap-3">
+                        <button
+                            type="button"
+                            onClick={retry}
+                            disabled={retrying}
+                            className={`${BTN_OUTLINE} px-5`}
+                        >
+                            <RotateCw aria-hidden="true" className={`size-4 ${retrying ? "motion-safe:animate-spin" : ""}`} />
+                            {retrying ? "Trying again…" : "Try Airtable push again"}
+                        </button>
+
+                        {retryResult?.kind === "error" && (
+                            <p role="alert" className="flex max-w-[60ch] items-start gap-2.5 rounded-2xl border-2 border-(--accent) bg-(--accent)/15 px-4 py-3 leading-relaxed text-(--text)">
+                                <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+                                {retryResult.error}
+                            </p>
+                        )}
+
+                        {retryResult?.kind === "success" && (
+                            <div role="status" className="flex max-w-[60ch] flex-col gap-2 rounded-2xl border-2 border-white/20 px-4 py-3 text-sm leading-relaxed">
+                                {retryResult.result.payoutsPaused ? (
+                                    <p>Payouts are paused, so {retryResult.result.waiting.toLocaleString()} row(s) remain held.</p>
+                                ) : retryResult.result.pushed > 0 ? (
+                                    <p>Pushed {retryResult.result.pushed.toLocaleString()} row(s). {Math.max(0, retryResult.result.waiting - retryResult.result.pushed)} remain waiting.</p>
+                                ) : (
+                                    <p>No rows were pushed.</p>
+                                )}
+                                {retryResult.result.failures?.map((failure) => (
+                                    <p key={failure.shipmentId} className="break-words">
+                                        <span className="font-medium">Shipment {failure.shipmentId}:</span> {failure.error}
+                                    </p>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
             </div>
         </li>
     );
