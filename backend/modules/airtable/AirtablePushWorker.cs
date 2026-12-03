@@ -47,14 +47,13 @@ public class AirtablePushWorker : BackgroundService
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    // Runs one pass immediately instead of waiting for the next tick. Used by the
-    // Development-only test harness (modules/testing) — there's no public endpoint.
-    public async Task RunOnceAsync(bool ignoreBackoff, CancellationToken ct)
+    // Runs one pass immediately instead of waiting for the next tick.
+    public async Task<AirtablePushResult> RunOnceAsync(bool ignoreBackoff, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            await PushPendingAsync(ignoreBackoff, ct);
+            return await PushPendingAsync(ignoreBackoff, ct);
         }
         finally
         {
@@ -62,14 +61,23 @@ public class AirtablePushWorker : BackgroundService
         }
     }
 
-    private async Task PushPendingAsync(bool ignoreBackoff, CancellationToken ct)
+    private async Task<AirtablePushResult> PushPendingAsync(bool ignoreBackoff, CancellationToken ct)
     {
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var builder = scope.ServiceProvider.GetRequiredService<AirtableSubmissionBuilder>();
         var airtable = scope.ServiceProvider.GetRequiredService<AirtableClient>();
-        // While payouts are paused, approved ships wait here instead of heading to final approval.
-        if (await scope.ServiceProvider.GetRequiredService<SettingsService>().IsPausedAsync(SettingKeys.PayoutsPaused, ct)) return;
+        var settings = scope.ServiceProvider.GetRequiredService<SettingsService>();
+
+        var payoutsPaused = await settings.IsPausedAsync(SettingKeys.PayoutsPaused, ct);
+        if (payoutsPaused)
+        {
+            var pausedCount = await db.Shipments
+                .Where(s => s.Status == ShipmentStatus.approved && s.AirtableRecordId == null)
+                .Where(s => db.Projects.Any(p => p.Id == s.ProjectId && p.Status == ProjectStatus.Fraud_Pending))
+                .CountAsync(ct);
+            return new AirtablePushResult(pausedCount, 0, 0, true, []);
+        }
 
         var pending = await db.Shipments
             .Where(s => s.Status == ShipmentStatus.approved && s.AirtableRecordId == null)
@@ -77,44 +85,64 @@ public class AirtablePushWorker : BackgroundService
             .OrderBy(s => s.CreatedAt)
             .ToListAsync(ct);
 
+        var failures = new List<AirtablePushFailure>();
+        var pushed = 0;
+        var attempted = 0;
         var now = DateTime.UtcNow;
+
         foreach (var shipment in pending)
         {
-            if (ct.IsCancellationRequested) return;
+            if (ct.IsCancellationRequested) break;
             if (!ignoreBackoff && _backoff.TryGetValue(shipment.Id, out var b) && b.NextAttempt > now) continue;
 
+            attempted++;
             var project = await db.Projects.FindAsync([shipment.ProjectId], ct);
             var user = await db.Users.FindAsync([shipment.UserId], ct);
             if (project is null || user is null)
             {
+                var missing = user is null ? "user" : "project";
+                var error = $"The shipment's {missing} was not found.";
                 _logger.LogWarning("Skipping Airtable push for shipment {ShipmentId}: {Missing} {MissingId} not found",
-                    shipment.Id, user is null ? "user" : "project", user is null ? shipment.UserId : shipment.ProjectId);
+                    shipment.Id, missing, user is null ? shipment.UserId : shipment.ProjectId);
+                failures.Add(new AirtablePushFailure(shipment.Id, error));
                 continue;
             }
+
             var review = shipment.ReviewId is { } reviewId
                 ? await db.ShipmentReviews.FindAsync([reviewId], ct)
                 : null;
 
             var fields = await builder.BuildAsync(shipment, project, user, review);
-            // Keeps an HCA token refresh the builder did, even if the push below fails.
             if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(ct);
-            var recordId = fields is null ? null : await airtable.CreateRecordAsync(fields);
 
-            if (recordId is null)
+            if (fields is null)
             {
-                var failures = (_backoff.TryGetValue(shipment.Id, out var prev) ? prev.Failures : 0) + 1;
-                var delay = TimeSpan.FromMinutes(Math.Min(Math.Pow(2, failures - 1), MaxBackoff.TotalMinutes));
-                _backoff[shipment.Id] = (failures, now + delay);
-                _logger.LogWarning("Airtable push failed for shipment {ShipmentId} (attempt {Attempt}); retrying in {Delay}",
-                    shipment.Id, failures, delay);
+                const string error = "No usable Hack Club Auth identity was available for this shipper; they may need to sign in again.";
+                failures.Add(new AirtablePushFailure(shipment.Id, error));
                 continue;
             }
 
-            shipment.AirtableRecordId = recordId;
+            var result = await airtable.CreateRecordAsync(fields);
+            if (result.RecordId is null)
+            {
+                var error = result.Error ?? "Airtable rejected the row without a specific error.";
+                var failuresCount = (_backoff.TryGetValue(shipment.Id, out var prev) ? prev.Failures : 0) + 1;
+                var delay = TimeSpan.FromMinutes(Math.Min(Math.Pow(2, failuresCount - 1), MaxBackoff.TotalMinutes));
+                _backoff[shipment.Id] = (failuresCount, now + delay);
+                _logger.LogWarning("Airtable push failed for shipment {ShipmentId} (attempt {Attempt}); retrying in {Delay}: {Error}",
+                    shipment.Id, failuresCount, delay, error);
+                failures.Add(new AirtablePushFailure(shipment.Id, error));
+                continue;
+            }
+
+            shipment.AirtableRecordId = result.RecordId;
             shipment.AirtablePushedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
+            pushed++;
             _backoff.Remove(shipment.Id);
-            _logger.LogInformation("Pushed shipment {ShipmentId} to Airtable as {RecordId}", shipment.Id, recordId);
+            _logger.LogInformation("Pushed shipment {ShipmentId} to Airtable as {RecordId}", shipment.Id, result.RecordId);
         }
+
+        return new AirtablePushResult(pending.Count, attempted, pushed, false, failures);
     }
 }

@@ -1132,6 +1132,14 @@ const ENDPOINTS = [
     file: 'file',
     form: { purpose: 'cover' },
   },
+  {
+    id: 'admin-airtable-retry',
+    group: 'users',
+    method: 'POST',
+    path: '/api/admin/modules/airtable/retry',
+    auth: true,
+    desc: 'Admin-only. Immediately retries every eligible queued Airtable shipment once and returns pushed count plus per-shipment failures.',
+  },
 ];
 
 // Display order and labels for the groups above.

@@ -488,3 +488,9 @@ export function getMyShopOrders() {
 export function cancelShopOrder(id) {
     return sendJson('POST', `api/shop/orders/${encodeURIComponent(id)}/cancel`)
 }
+
+// POST api/admin/modules/airtable/retry — Admin-only. Runs every queued Airtable push
+// immediately and returns per-shipment failures instead of hiding them in worker logs.
+export function retryAirtablePushes() {
+    return sendJson('POST', 'api/admin/modules/airtable/retry', {})
+}

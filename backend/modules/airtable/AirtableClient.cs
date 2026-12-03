@@ -17,10 +17,10 @@ public class AirtableClient
         _logger = logger;
     }
 
-    // Creates one record and returns its Airtable id, or null on any failure (network,
-    // 4xx/5xx, 429) — the caller leaves the shipment unpushed and retries later.
+    // Creates one record and returns its Airtable id or a safe, human-readable failure.
+    // The caller leaves the shipment unpushed and retries later.
     // typecast lets plain strings land in single-select/number/date columns.
-    public async Task<string?> CreateRecordAsync(Dictionary<string, object?> fields)
+    public async Task<AirtableCreateResult> CreateRecordAsync(Dictionary<string, object?> fields)
     {
         try
         {
@@ -36,7 +36,7 @@ public class AirtableClient
             {
                 var body = await response.Content.ReadAsStringAsync();
                 _logger.LogWarning("Airtable create failed ({Status}): {Body}", response.StatusCode, body);
-                return null;
+                return new AirtableCreateResult(null, $"Airtable create failed ({response.StatusCode}): {body}");
             }
 
             var json = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -45,16 +45,16 @@ public class AirtableClient
                 && records.GetArrayLength() > 0
                 && records[0].TryGetProperty("id", out var id))
             {
-                return id.GetString();
+                return new AirtableCreateResult(id.GetString(), null);
             }
 
             _logger.LogWarning("Airtable create returned no record id");
-            return null;
+            return new AirtableCreateResult(null, "Airtable create returned no record id");
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Airtable create error");
-            return null;
+            return new AirtableCreateResult(null, $"Airtable create error: {ex.Message}");
         }
     }
 }

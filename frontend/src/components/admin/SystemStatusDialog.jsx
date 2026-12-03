@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { CircleAlert, CircleCheck, CircleMinus, CircleX, RotateCw, X } from "lucide-react";
 import { RetryButton } from "../PageParts.jsx";
 import { Tag } from "./AdminParts.jsx";
-import { BTN_GHOST, FOCUS } from "../Form.jsx";
-import { getModuleStatus } from "../../lib/endpoints.js";
+import { BTN_GHOST, BTN_OUTLINE, FOCUS } from "../Form.jsx";
+import { getModuleStatus, retryAirtablePushes } from "../../lib/endpoints.js";
 import { formatWhen } from "../../lib/projects.js";
 import { useApi } from "../../lib/useApi.js";
 
@@ -98,7 +98,7 @@ export default function SystemStatusDialog({ onClose }) {
                         aria-busy={rechecking}
                         className={`flex flex-col divide-y-2 divide-white/10 transition-opacity duration-300 ease ${rechecking ? "opacity-60" : ""}`}
                     >
-                        {modules.map((m) => <ModuleRow key={m.key} id={`${id}-${m.key}`} module={m} />)}
+                        {modules.map((m) => <ModuleRow key={m.key} id={`${id}-${m.key}`} module={m} onStatusReload={status.reload} />)}
                     </ul>
                 )}
             </div>
@@ -146,10 +146,26 @@ function Summary({ id, status, modules }) {
     );
 }
 
-function ModuleRow({ id, module: m }) {
+function ModuleRow({ id, module: m, onStatusReload }) {
     const s = STATUS[m.status] ?? STATUS.down;
     const Icon = s.icon;
     const off = m.status === "disabled";
+    const [retrying, setRetrying] = useState(false);
+    const [retryResult, setRetryResult] = useState(null);
+
+    const retry = async () => {
+        setRetrying(true);
+        setRetryResult(null);
+        try {
+            const result = await retryAirtablePushes();
+            setRetryResult({ kind: "success", result });
+            onStatusReload();
+        } catch (error) {
+            setRetryResult({ kind: "error", error: error.message });
+        } finally {
+            setRetrying(false);
+        }
+    };
 
     return (
         <li aria-labelledby={`${id}-name`} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 py-5 last:pb-0">
@@ -197,6 +213,7 @@ function ModuleRow({ id, module: m }) {
                         ))}
                     </dl>
                 )}
+
             </div>
         </li>
     );
