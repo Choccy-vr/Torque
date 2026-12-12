@@ -1,6 +1,6 @@
 import { useCallback, useId, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowUpRight, Ban, ShieldCheck, Zap } from "lucide-react";
+import { ArrowUpRight, Ban, RefreshCw, ShieldCheck, Zap } from "lucide-react";
 import AdminShell from "../../components/admin/AdminShell.jsx";
 import {
     BackLink, ConfirmBox, CopyId, EntityTitle, Facts, NotFoundNote, Panel, ResultList, Rows, SwitchRow, Tag,
@@ -10,7 +10,7 @@ import { InlineError } from "../../components/PageParts.jsx";
 import { BTN_OUTLINE, BTN_PRIMARY, FOCUS, FormError, INPUT } from "../../components/Form.jsx";
 import SlackIcon from "../../components/SlackIcon.jsx";
 import {
-    adjustUserVolts, getAdminUser, getMyProfile, getUserVoltsHistory, searchAdminProjects, searchAdminShips,
+    adjustUserVolts, getAdminUser, getAdminUserHcaDetails, getMyProfile, getUserVoltsHistory, searchAdminProjects, searchAdminShips,
     setUserBanned, setUserRoles, setUserTimeZone, updateAdminUser,
 } from "../../lib/endpoints.js";
 import { formatDay, formatWhen } from "../../lib/projects.js";
@@ -62,6 +62,7 @@ function UserDetail({ id }) {
         <div className="flex flex-col gap-6">
             <BackLink to="/admin/users">Users</BackLink>
             <Identity user={user} />
+            <HcaDetails userId={user.id} />
             <Moderation user={user} onSaved={setSaved} />
             <Note user={user} onSaved={setSaved} />
             <Streaks user={user} onSaved={setSaved} />
@@ -69,6 +70,35 @@ function UserDetail({ id }) {
             <OwnedProjects userId={user.id} />
             <OwnedShips userId={user.id} />
         </div>
+    );
+}
+
+function HcaDetails({ userId }) {
+    const fetchClaims = useCallback(() => getAdminUserHcaDetails(userId), [userId]);
+    const hca = useApi(fetchClaims);
+
+    return (
+        <Panel
+            id="hca-details"
+            title="Hack Club Auth details"
+            action={(
+                <button type="button" disabled={hca.loading} onClick={hca.reload} className={BTN_OUTLINE}>
+                    <RefreshCw aria-hidden="true" className={`size-4 ${hca.loading ? "animate-spin" : ""}`} />
+                    {hca.loading ? "Loading…" : hca.data ? "Refresh details" : "Load details"}
+                </button>
+            )}
+        >
+            <p className="max-w-[65ch] text-sm leading-relaxed text-(--text)/80">
+                Live identity claims from Hack Club Auth. This can include private profile and address information; OAuth tokens are never shown.
+            </p>
+            <FormError>{hca.error?.message}</FormError>
+            {hca.loading && <p role="status" aria-busy="true" className="text-sm text-(--text)/80">Fetching claims from Hack Club Auth…</p>}
+            {hca.data && (
+                <pre aria-label="Hack Club Auth claims JSON" className="max-h-[32rem] overflow-auto rounded-2xl border-2 border-white/10 bg-(--bg)/60 p-4 font-mono text-sm leading-relaxed text-(--text) selection:bg-(--accent)/30">
+                    <code>{JSON.stringify(hca.data, null, 2)}</code>
+                </pre>
+            )}
+        </Panel>
     );
 }
 

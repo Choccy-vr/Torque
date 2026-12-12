@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Torque.Data;
 using Torque.Extensions;
 using Torque.Payouts;
+using Torque.Auth;
 // Admin-only user moderation actions
 // endpoint: /api/admin/user/<command>
 
@@ -22,11 +23,13 @@ public class AdminUserController : ControllerBase
 
     private readonly AppDbContext _db;
     private readonly PayoutService _payouts;
+    private readonly HcaClient _hca;
 
-    public AdminUserController(AppDbContext db, PayoutService payouts)
+    public AdminUserController(AppDbContext db, PayoutService payouts, HcaClient hca)
     {
         _db = db;
         _payouts = payouts;
+        _hca = hca;
     }
 
     // Search users by username, name, email, Slack ID or Hackatime/HC id (or an exact user
@@ -92,6 +95,30 @@ public class AdminUserController : ControllerBase
         if (user is null) return NotFound();
 
         return Ok(AdminUserDto.From(user));
+    }
+
+    // Live HCA userinfo claims for staff diagnosis. Never returns stored OAuth tokens.
+    [Authorize]
+    [HttpGet("{id:guid}/hca")]
+    public async Task<IActionResult> GetHcaDetails(Guid id, CancellationToken ct)
+    {
+        var (_, denied) = await this.RequireRoleAsync(_db, "admin");
+        if (denied is not null) return denied;
+
+        var user = await _db.Users.FindAsync([id], ct);
+        if (user is null) return NotFound();
+        if (string.IsNullOrEmpty(user.HcaAccessToken))
+            return Conflict(new { error = "This user has no stored Hack Club Auth session." });
+
+        var info = await _hca.GetUserInfoAsync(user, ct);
+        if (info.Revoked)
+            return Conflict(new { error = "Hack Club Auth no longer accepts this user's session. They need to sign in again." });
+        if (info.Claims is not { } claims)
+            return StatusCode(502, new { error = "Hack Club Auth did not return user details. It may be temporarily unavailable." });
+
+        // HCA rotates tokens on refresh; persist the new encrypted tokens without returning them.
+        if (_db.ChangeTracker.HasChanges()) await _db.SaveChangesAsync(ct);
+        return Ok(claims);
     }
 
     // Edit a user's internal note, watchlist flag and streak freezes

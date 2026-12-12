@@ -243,6 +243,11 @@ export function getAdminUser(id) {
     return getJson(`api/admin/user/${encodeURIComponent(id)}`)
 }
 
+// GET api/admin/user/{id}/hca — live Hack Club Auth userinfo claims JSON
+export function getAdminUserHcaDetails(id) {
+    return getJson(`api/admin/user/${encodeURIComponent(id)}/hca`)
+}
+
 // PATCH api/admin/user/{id} — AdminUserDto. { internalNote?, watchlisted?, streakFreezes? }
 export function updateAdminUser(id, changes) {
     return sendJson('PATCH', `api/admin/user/${encodeURIComponent(id)}`, changes)

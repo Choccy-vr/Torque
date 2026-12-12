@@ -148,6 +148,15 @@ const ENDPOINTS = [
     params: [{ name: 'id', placeholder: 'user uuid' }],
   },
   {
+    id: 'admin-user-hca',
+    group: 'users',
+    method: 'GET',
+    path: '/api/admin/user/{id}/hca',
+    auth: true,
+    desc: 'Admin-only. Fetches the user\'s live Hack Club Auth userinfo claims as JSON. Rotated tokens are saved internally and never returned. 409 when no session is stored or HCA revoked it; 502 when HCA is unavailable.',
+    params: [{ name: 'id', placeholder: 'user uuid' }],
+  },
+  {
     id: 'admin-user-update',
     group: 'users',
     method: 'PATCH',
