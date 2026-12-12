@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Torque.Data;
 using Torque.Extensions;
 using Torque.Reviews;
+using Torque.Airtable;
 // Admin-only ship lookup (any user's ships, with reviews and Airtable state)
 // endpoint: /api/admin/ships
 
@@ -16,7 +17,17 @@ public class AdminShipmentController : ControllerBase
     private const int MaxResults = 50;
 
     private readonly AppDbContext _db;
-    public AdminShipmentController(AppDbContext db) => _db = db;
+    private readonly AirtableOptions _airtableOptions;
+    private readonly AirtableClient _airtable;
+    private readonly AirtableSubmissionBuilder _submissionBuilder;
+
+    public AdminShipmentController(AppDbContext db, AirtableOptions airtableOptions, AirtableClient airtable, AirtableSubmissionBuilder submissionBuilder)
+    {
+        _db = db;
+        _airtableOptions = airtableOptions;
+        _airtable = airtable;
+        _submissionBuilder = submissionBuilder;
+    }
 
     // Ships newest first. q matches a ship/project/user id, the project title or the
     // shipper's username; status, userId and projectId filter.
@@ -143,5 +154,42 @@ public class AdminShipmentController : ControllerBase
             .ToListAsync();
 
         return Ok(shipment with { Reviews = reviews });
+    }
+
+    [Authorize]
+    [HttpPost("{id:guid}/airtable")]
+    public async Task<IActionResult> SyncAirtable(Guid id, CancellationToken ct)
+    {
+        var (_, denied) = await this.RequireRoleAsync(_db, "admin");
+        if (denied is not null) return denied;
+        if (string.IsNullOrEmpty(_airtableOptions.ApiKey) || string.IsNullOrEmpty(_airtableOptions.BaseId))
+            return StatusCode(503, new { error = "Airtable is not configured." });
+
+        var shipment = await _db.Shipments.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (shipment is null) return NotFound();
+        if (shipment.Status != ShipmentStatus.approved)
+            return Conflict(new { error = "Only approved ships can be synced to Airtable." });
+        if (shipment.AirtableRecordId is null)
+            return Conflict(new { error = "This ship has no linked Airtable row yet. The background worker will retry its initial push." });
+
+        var project = await _db.Projects.FindAsync([shipment.ProjectId], ct);
+        var user = await _db.Users.FindAsync([shipment.UserId], ct);
+        if (project is null || user is null) return Conflict(new { error = "The ship's project or user could not be found." });
+
+        var review = shipment.ReviewId is { } reviewId
+            ? await _db.ShipmentReviews.FindAsync([reviewId], ct)
+            : null;
+        var fields = await _submissionBuilder.BuildAsync(shipment, project, user, review);
+        if (_db.ChangeTracker.HasChanges()) await _db.SaveChangesAsync(ct);
+        if (fields is null)
+            return Conflict(new { error = "The shipper's Hack Club Auth details are unavailable. Ask them to sign in again, then retry." });
+
+        fields.Remove("Review Status");
+        var result = await _airtable.UpdateRecordAsync(shipment.AirtableRecordId, fields);
+        if (!result.Success) return StatusCode(502, new { error = result.Error });
+
+        shipment.AirtablePushedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(ct);
+        return Ok(new { action = "updated", airtableRecordId = shipment.AirtableRecordId, airtablePushedAt = shipment.AirtablePushedAt });
     }
 }

@@ -57,4 +57,30 @@ public class AirtableClient
             return new AirtableCreateResult(null, $"Airtable create error: {ex.Message}");
         }
     }
+
+    // Updates one existing record without changing Airtable's review status.
+    public async Task<AirtableUpdateResult> UpdateRecordAsync(string recordId, Dictionary<string, object?> fields)
+    {
+        try
+        {
+            var url = $"https://api.airtable.com/v0/{_options.BaseId}/{Uri.EscapeDataString(_options.TableName)}/{Uri.EscapeDataString(recordId)}";
+            using var request = new HttpRequestMessage(HttpMethod.Patch, url)
+            {
+                Content = JsonContent.Create(new { fields, typecast = true })
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
+
+            var response = await _http.SendAsync(request);
+            if (response.IsSuccessStatusCode) return new AirtableUpdateResult(true, null);
+
+            var body = await response.Content.ReadAsStringAsync();
+            _logger.LogWarning("Airtable update failed ({Status}): {Body}", response.StatusCode, body);
+            return new AirtableUpdateResult(false, $"Airtable update failed ({response.StatusCode}): {body}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Airtable update error");
+            return new AirtableUpdateResult(false, $"Airtable update error: {ex.Message}");
+        }
+    }
 }

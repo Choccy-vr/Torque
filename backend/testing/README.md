@@ -77,6 +77,9 @@ The "Custom request" panel handles anything not worth adding permanently.
   (`modules/testing/TestingExtension.cs`), which runs an Airtable push pass immediately
   and reports whether the shipment got a record id. Point `AIRTABLE_TABLE_NAME` at a test
   table first — this creates real rows.
+- The Ships section's `POST /api/admin/ships/{id}/airtable` action refreshes one approved
+  ship's linked Airtable row from current data without changing its review status; this
+  writes to Airtable. Ships without a linked row are retried by the background worker.
 - The Streaks section's **settle** row calls the dev-only `POST /testing/streaks/settle`
   (`modules/testing/TestingExtension.cs`), which runs the streak worker pass immediately
   instead of waiting up to 15 min, including its Slack DMs (freeze used / streak lost, and

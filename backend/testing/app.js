@@ -545,6 +545,15 @@ const ENDPOINTS = [
     params: [{ name: 'id', placeholder: 'shipment uuid' }],
   },
   {
+    id: 'admin-ships-airtable',
+    group: 'ships',
+    method: 'POST',
+    path: '/api/admin/ships/{id}/airtable',
+    auth: true,
+    desc: 'Admin-only. Rebuilds the approved ship fields from current data and updates its linked Airtable row without changing review status. 409 when no row is linked (the background worker retries initial pushes).',
+    params: [{ name: 'id', placeholder: 'shipment uuid' }],
+  },
+  {
     id: 'review-pending',
     group: 'review',
     method: 'GET',

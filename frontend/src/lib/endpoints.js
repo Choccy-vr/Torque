@@ -322,6 +322,11 @@ export function getAdminShip(id) {
     return getJson(`api/admin/ships/${encodeURIComponent(id)}`)
 }
 
+// POST api/admin/ships/{id}/airtable — { action, airtableRecordId, airtablePushedAt }
+export function syncAdminShipAirtable(id) {
+    return sendJson('POST', `api/admin/ships/${encodeURIComponent(id)}/airtable`)
+}
+
 // Reviewer-only (the "reviewer" role) — the /review section.
 
 // GET api/admin/review/get/pending — ReviewQueueItemDto[], oldest first, with the live claim

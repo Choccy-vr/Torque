@@ -1,12 +1,12 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowUpRight, Hammer, PencilRuler, Sparkles } from "lucide-react";
+import { ArrowUpRight, Hammer, PencilRuler, RefreshCw, Sparkles } from "lucide-react";
 import AdminShell from "../../components/admin/AdminShell.jsx";
 import { BackLink, CopyId, EntityTitle, Facts, NotFoundNote, Panel, Tag } from "../../components/admin/AdminParts.jsx";
 import { InlineError } from "../../components/PageParts.jsx";
-import { FOCUS } from "../../components/Form.jsx";
+import { BTN_OUTLINE, FOCUS, FormError } from "../../components/Form.jsx";
 import ProjectStatusBadge from "../../components/ProjectStatusBadge.jsx";
-import { getAdminShip } from "../../lib/endpoints.js";
+import { getAdminShip, syncAdminShipAirtable } from "../../lib/endpoints.js";
 import { ADMIN_SHIP_STATUS, formatDay, formatWhen, isSet } from "../../lib/projects.js";
 import { useApi } from "../../lib/useApi.js";
 
@@ -36,7 +36,23 @@ export default function AdminShip() {
 function ShipDetail({ id }) {
     const fetchShip = useCallback(() => getAdminShip(id), [id]);
     const api = useApi(fetchShip);
+    const [airtableSync, setAirtableSync] = useState({ busy: false, error: null, message: null });
     const s = api.data;
+
+    async function syncAirtable() {
+        setAirtableSync({ busy: true, error: null, message: null });
+        try {
+            const result = await syncAdminShipAirtable(id);
+            setAirtableSync({
+                busy: false,
+                error: null,
+                message: `Airtable row ${result.action}.`,
+            });
+            api.reload();
+        } catch (error) {
+            setAirtableSync({ busy: false, error: error.message, message: null });
+        }
+    }
 
     if (api.error) {
         return (
@@ -67,6 +83,12 @@ function ShipDetail({ id }) {
                         <ProjectStatusBadge status={s.status} statuses={ADMIN_SHIP_STATUS} />
                         <Tag><Kind aria-hidden="true" className="size-3.5" />{s.isBuildComplete ? "Build ship" : "Design ship"}</Tag>
                         {s.finalApprovedAt && <Tag>Final approved</Tag>}
+                        {s.status === "approved" && s.airtableRecordId && (
+                            <button type="button" disabled={airtableSync.busy} onClick={syncAirtable} className={BTN_OUTLINE}>
+                                <RefreshCw aria-hidden="true" className={`size-4 ${airtableSync.busy ? "animate-spin" : ""}`} />
+                                {airtableSync.busy ? "Syncing..." : "Update Airtable row"}
+                            </button>
+                        )}
                     </div>
                     <EntityTitle id="ship-title" kind={s.isBuildComplete ? "Build ship" : "Design ship"}>{s.projectTitle || "Untitled project"}</EntityTitle>
                     <p className="text-(--text)/85">
@@ -75,6 +97,9 @@ function ShipDetail({ id }) {
                         <Link to={`/admin/users/${s.userId}`} className={LINK}>{s.username || "unknown"}</Link> on {formatWhen(s.createdAt)}
                     </p>
                 </div>
+
+                {airtableSync.message && <p role="status" className="text-sm font-medium text-(--text)/85">{airtableSync.message}</p>}
+                <FormError>{airtableSync.error}</FormError>
 
                 <Facts
                     items={[

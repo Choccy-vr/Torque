@@ -28,6 +28,8 @@ public static class AirtableExtension
         // Always registered: the webhook controller reads WebhookSecret from it even when
         // the push is disabled.
         services.AddSingleton(options);
+        services.AddHttpClient<AirtableClient>();
+        services.AddScoped<AirtableSubmissionBuilder>();
 
         if (string.IsNullOrEmpty(options.WebhookSecret))
         {
@@ -55,8 +57,6 @@ public static class AirtableExtension
             return services;
         }
 
-        services.AddHttpClient<AirtableClient>();
-        services.AddScoped<AirtableSubmissionBuilder>();
         // Singleton + hosted so the dev-only test harness can trigger a pass on demand.
         services.AddSingleton<AirtablePushWorker>();
         services.AddHostedService(sp => sp.GetRequiredService<AirtablePushWorker>());

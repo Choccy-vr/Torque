@@ -10,3 +10,5 @@ public record AirtablePushResult(
     IReadOnlyList<AirtablePushFailure> Failures);
 
 public record AirtableCreateResult(string? RecordId, string? Error);
+
+public record AirtableUpdateResult(bool Success, string? Error);
